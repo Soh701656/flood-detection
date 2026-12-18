@@ -1,0 +1,268 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Arduino flood detection 3D</title>
+<meta name="claude:search" content="Interactive 3D simulation of a flood detection system with Arduino Uno, HC-SR04 ultrasonic sensor, a 16x2 LCD, two LEDs and a buzzer, set on a bridge over a river with moving cars and people. Raise the water or start rain and watch the alarm trigger and traffic stop. Includes wiring table and Arduino sketch.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@600&family=JetBrains+Mono&display=swap">
+<style>
+/* layout: 3D bench left, control panel right, wiring + code below */
+:root{--bg:#eef3f5;--panel:#fff;--fg:#132a33;--muted:#566d76;--line:#d5e0e4;--accent:#007c8a;--code:#e4ecef;
+--body:Inter,system-ui,sans-serif;--head:"Space Grotesk",system-ui,sans-serif;--mono:"JetBrains Mono",ui-monospace,monospace}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0b161b;--panel:#12232a;--fg:#e3eef1;--muted:#93abb3;--line:#263c45;--accent:#2fb8c6;--code:#0e1d23;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#0b161b;--panel:#12232a;--fg:#e3eef1;--muted:#93abb3;--line:#263c45;--accent:#2fb8c6;--code:#0e1d23;color-scheme:dark}
+body{background:var(--bg);color:var(--fg);font-family:var(--body);line-height:1.5;padding-block:20px 40px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+h1,h2{font-family:var(--head);line-height:1.2;margin:0;text-wrap:balance}h1{font-size:26px}h2{font-size:18px;margin-bottom:10px}
+header p{margin:6px 0 16px;color:var(--muted)}
+.wrap{max-width:1280px;margin:auto}
+.top{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:16px}
+#view{position:relative;height:540px;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--code);touch-action:none}
+#view small{position:absolute;left:12px;bottom:8px;color:var(--muted);pointer-events:none}
+.side{display:flex;flex-direction:column;gap:14px;min-width:0}
+.box{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px}
+#status{color:#fff;border-radius:10px;padding:14px;text-align:center;font:600 22px var(--head)}
+.read{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.read b{display:block;font:22px var(--mono)}.read span,label{font-size:12px;color:var(--muted)}
+input[type=range]{width:100%;accent-color:var(--accent);margin:8px 0}
+.btns{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}
+button{font:500 13px var(--body);color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:7px;padding:8px 12px;cursor:pointer}
+button.on{background:var(--accent);border-color:var(--accent);color:var(--bg)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#lcd{font:19px/1.35 var(--mono);white-space:pre;background:#1540c9;color:#eaf3ff;border:6px solid #0c1b4d;border-radius:8px;padding:10px;text-align:center}
+#serial{font:12px var(--mono);background:var(--code);border-radius:6px;height:130px;overflow-y:auto;padding:8px;white-space:pre}
+.bottom{display:grid;grid-template-columns:320px minmax(0,1fr);gap:16px;margin-top:16px}
+.bottom>*{min-width:0}
+table{border-collapse:collapse;width:100%;font-size:13px}td,th{text-align:left;padding:7px 4px;border-bottom:1px solid var(--line)}
+pre{font:12px/1.55 var(--mono);background:var(--code);border-radius:6px;padding:12px;overflow:auto;max-height:520px;margin:10px 0 0}
+@media(max-width:900px){.top,.bottom{grid-template-columns:minmax(0,1fr)}#view{height:400px}}
+</style>
+<div class="wrap">
+<header><h1>Flood detection system</h1><p>Arduino Uno + HC-SR04 ultrasonic sensor + 16×2 LCD + 2 LEDs + buzzer. Raise the river and watch the alarm stop traffic on the bridge.</p></header>
+<div class="top">
+<div id="view"><small>Drag to rotate · scroll or pinch to zoom</small></div>
+<div class="side">
+<div id="status">SAFE</div>
+<div id="lcd" aria-label="LCD display"></div>
+<div class="box read"><div><span>Sensor distance</span><b id="dist"></b></div><div><span>Water level</span><b id="lvl"></b></div><div><span>Echo time</span><b id="echo"></b></div><div><span>Buzzer</span><b id="buz"></b></div></div>
+<div class="box"><label for="level">Drag to set water level (cm)</label>
+<input id="level" type="range" min="0" max="27" step="0.1" value="6">
+<div class="btns"><button id="rain">Start rain</button><button id="drain">Drain</button><button id="sound">Sound off</button></div></div>
+<div class="box"><label>Serial monitor · 9600 baud</label><div id="serial"></div></div>
+</div></div>
+<div class="bottom">
+<div class="box"><h2>Wiring</h2>
+<table><tr><th>Component</th><th>Arduino Uno</th></tr>
+<tr><td>HC-SR04 VCC / GND</td><td>5V / GND</td></tr><tr><td>HC-SR04 Trig</td><td>D9</td></tr><tr><td>HC-SR04 Echo</td><td>D10</td></tr>
+<tr><td>Green LED (+) via 220 Ω</td><td>D6</td></tr><tr><td>Red LED (+) via 220 Ω</td><td>D7</td></tr><tr><td>Active buzzer (+)</td><td>D8</td></tr>
+<tr><td>LCD I2C VCC / GND</td><td>5V / GND</td></tr><tr><td>LCD I2C SDA</td><td>A4</td></tr><tr><td>LCD I2C SCL</td><td>A5</td></tr><tr><td>LED and buzzer (−)</td><td>GND</td></tr></table>
+<h2 style="margin-top:20px">Logic</h2>
+<table><tr><th>Water</th><th>Alarm</th><th>Bridge</th></tr><tr><td>&lt; 10 cm</td><td>Green on</td><td>Open</td></tr><tr><td>10–20 cm</td><td>Red blinks, slow beep</td><td>Traffic slows</td></tr><tr><td>≥ 20 cm</td><td>Red on, fast beep</td><td>Closed</td></tr></table>
+<p style="font-size:12px;color:var(--muted)">The sensor is mounted 30 cm above the riverbed, so water level = 30 − distance. Cars and people are part of the simulation and react to the alarm state.</p></div>
+<div class="box"><h2>Arduino code</h2><button id="copy">Copy code</button>
+<pre id="code">// Library: "LiquidCrystal I2C" (install from Library Manager)
+#include &lt;Wire.h>
+#include &lt;LiquidCrystal_I2C.h>
+
+LiquidCrystal_I2C lcd(0x27, 16, 2);  // try 0x3F if the screen stays blank
+
+const int TRIG = 9, ECHO = 10;
+const int GREEN = 6, RED = 7, BUZZER = 8;
+
+const float SENSOR_HEIGHT = 30.0;  // cm from sensor to riverbed
+const float WARNING_LEVEL = 10.0;  // cm of water
+const float FLOOD_LEVEL   = 20.0;  // cm of water
+
+unsigned long lastRead = 0, lastPrint = 0;
+int state = 0;  // 0 safe, 1 warning, 2 flood, 3 sensor error
+float level = 0;
+
+float readDistance() {
+  digitalWrite(TRIG, LOW);
+  delayMicroseconds(2);
+  digitalWrite(TRIG, HIGH);
+  delayMicroseconds(10);
+  digitalWrite(TRIG, LOW);
+  unsigned long t = pulseIn(ECHO, HIGH, 30000UL);
+  if (t == 0) return -1;
+  return t * 0.0343 / 2.0;
+}
+
+void printLine(int row, String text) {
+  while (text.length() &lt; 16) text += ' ';
+  lcd.setCursor(0, row);
+  lcd.print(text.substring(0, 16));
+}
+
+void setup() {
+  Serial.begin(9600);
+  pinMode(TRIG, OUTPUT);
+  pinMode(ECHO, INPUT);
+  pinMode(GREEN, OUTPUT);
+  pinMode(RED, OUTPUT);
+  pinMode(BUZZER, OUTPUT);
+  lcd.init();
+  lcd.backlight();
+  printLine(0, "Flood Detection");
+  printLine(1, "System Ready");
+  delay(1500);
+}
+
+void loop() {
+  unsigned long now = millis();
+
+  if (now - lastRead >= 200) {
+    lastRead = now;
+    float d = readDistance();
+    if (d &lt; 0 || d > 400) {
+      state = 3;
+    } else {
+      level = constrain(SENSOR_HEIGHT - d, 0, SENSOR_HEIGHT);
+      state = level >= FLOOD_LEVEL ? 2 : level >= WARNING_LEVEL ? 1 : 0;
+    }
+  }
+
+  bool green = false, red = false, buzz = false;
+  if (state == 0)      { green = true; }
+  else if (state == 1) { red = now % 1000 &lt; 500; buzz = now % 1000 &lt; 150; }
+  else if (state == 2) { red = true; buzz = now % 300 &lt; 150; }
+  else                 { red = now % 400 &lt; 200; }
+  digitalWrite(GREEN, green);
+  digitalWrite(RED, red);
+  digitalWrite(BUZZER, buzz);
+
+  if (now - lastPrint >= 500) {
+    lastPrint = now;
+    const char* msg[] = {"SAFE - OPEN", "WARNING - SLOW", "FLOOD! CLOSED", "SENSOR ERROR"};
+    printLine(0, "Water: " + String(level, 1) + " cm");
+    printLine(1, msg[state]);
+    Serial.print("Water: "); Serial.print(level, 1);
+    Serial.print(" cm | "); Serial.println(msg[state]);
+  }
+}</pre></div>
+</div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+let level=6,rain=false,drain=false,sound=false,ac,osc,gain;
+const states=[{n:'SAFE',c:'#1b7f3b',b:'Off'},{n:'WARNING',c:'#9a6700',b:'Slow beep'},{n:'FLOOD ALERT',c:'#c62828',b:'Fast beep'}];
+const st=()=>level>=20?2:level>=10?1:0;
+$('level').oninput=e=>{level=+e.target.value;rain=drain=false;sync()};
+function sync(){$('rain').classList.toggle('on',rain);$('rain').textContent=rain?'Stop rain':'Start rain';$('drain').classList.toggle('on',drain)}
+$('rain').onclick=()=>{rain=!rain;drain=false;sync()};
+$('drain').onclick=()=>{drain=!drain;rain=false;sync()};
+$('sound').onclick=()=>{sound=!sound;if(sound&&!ac){ac=new(window.AudioContext||window.webkitAudioContext);osc=ac.createOscillator();gain=ac.createGain();osc.type='square';osc.frequency.value=2300;gain.gain.value=0;osc.connect(gain).connect(ac.destination);osc.start()}ac&&ac.resume();$('sound').textContent=sound?'Sound on':'Sound off';$('sound').classList.toggle('on',sound)};
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('code').textContent);$('copy').textContent='Copied'}catch(e){getSelection().selectAllChildren($('code'));$('copy').textContent='Selected, press Ctrl+C'}setTimeout(()=>$('copy').textContent='Copy code',2000)};
+function log(){const s=$('serial'),d=30-level;s.append(`D:${d.toFixed(1)}cm | W:${level.toFixed(1)}cm | ${states[st()].n}\n`);while(s.childNodes.length>60)s.firstChild.remove();s.scrollTop=1e6}
+for(let i=0;i<3;i++)log();setInterval(log,700);
+const msgs=['SAFE - OPEN','WARNING - SLOW','FLOOD! CLOSED'];
+const lines=()=>[('Water: '+level.toFixed(1)+' cm').padEnd(16),msgs[st()].padEnd(16)];
+function ui(){const s=states[st()];$('lcd').textContent=lines().join('\n');$('status').textContent=s.n;$('status').style.background=s.c;$('dist').textContent=(30-level).toFixed(1)+' cm';$('lvl').textContent=level.toFixed(1)+' cm';$('echo').textContent=Math.round((30-level)*2/.0343)+' µs';$('buz').textContent=s.b}
+ui();
+
+let tick=()=>{};
+try{
+const v=$('view'),R=new THREE.WebGLRenderer({antialias:true,alpha:true});
+R.setPixelRatio(Math.min(devicePixelRatio,2));R.shadowMap.enabled=true;v.prepend(R.domElement);
+const S=new THREE.Scene,C=new THREE.PerspectiveCamera(42,1,.5,900);C.position.set(65,95,155);
+const O=new THREE.OrbitControls(C,R.domElement);O.target.set(10,24,8);O.enableDamping=true;O.minDistance=50;O.maxDistance=300;O.maxPolarAngle=1.55;O.update();
+S.add(new THREE.HemisphereLight(0xffffff,0x445560,.75));
+const L=new THREE.DirectionalLight(0xffffff,.75);L.position.set(30,70,45);L.castShadow=true;Object.assign(L.shadow.camera,{left:-100,right:100,top:100,bottom:-100});S.add(L);
+const M=(c,o={})=>new THREE.MeshStandardMaterial(Object.assign({color:c,roughness:.6},o));
+function box(w,h,d,c,x,y,z,o){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),M(c,o));m.position.set(x,y,z);m.castShadow=m.receiveShadow=true;S.add(m);return m}
+function cyl(r,h,c,x,y,z,o){const m=new THREE.Mesh(new THREE.CylinderGeometry(r,r,h,28),M(c,o));m.position.set(x,y,z);m.castShadow=true;S.add(m);return m}
+function label(t,x,y,z,w=14){const c=document.createElement('canvas');c.width=512;c.height=96;const g=c.getContext('2d');g.fillStyle='rgba(10,25,32,.85)';g.fillRect(0,0,512,96);g.fillStyle='#fff';g.font='600 46px sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText(t,256,50);const s=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c)}));s.position.set(x,y,z);s.scale.set(w,w*96/512,1);S.add(s)}
+function wire(a,b,c,lift=6){const A=new THREE.Vector3(...a),B=new THREE.Vector3(...b),m=A.clone().add(B).multiplyScalar(.5);m.y=Math.max(A.y,B.y)+lift;const t=new THREE.Mesh(new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(A,m,B),32,.18,6),M(c));S.add(t)}
+// land, river
+const X=0;
+box(150,3,150,0x6d5b43,0,-1.5,0);
+for(const k of[-1,1]){box(53,28,150,0x8a7458,k*48.5,14,0);box(53,.6,150,0x5f9e4a,k*48.5,28.2,0);
+ for(const z of k<0?[-60,-42,-24,58]:[-60,-42,-24]){const x=k*(34+Math.abs(z)%17);cyl(.9,7,0x6b4a2b,x,32,z);const t=new THREE.Mesh(new THREE.ConeGeometry(5.5,15,10),M(0x2f7d32));t.position.set(x,42,z);t.castShadow=true;S.add(t)}}
+const W=box(43.8,1,150,0x1e88c7,0,0,0,{transparent:true,opacity:.7,roughness:.15});W.castShadow=false;
+// depth gauge
+box(1.2,29,1.2,0xffffff,-20.8,14.5,18);box(2,.8,2,0xe0a100,-20.8,10,18);box(2,.8,2,0xe53935,-20.8,20,18);
+// bridge
+box(150,.8,20,0x3a3f44,0,29,0);box(46,2.4,24,0xaab2b7,0,27.4,0);
+for(const x of[-11,11])box(3.5,27,16,0x929a9f,x,13.5,0);
+for(let x=-72;x<75;x+=7)box(3.5,.1,.35,0xffe066,x,29.46,0);
+for(const z of[-11.7,11.7]){box(46,.5,.5,0xe4e8ea,0,33,z);for(let x=-22;x<=22;x+=5.5)box(.5,4,.5,0xe4e8ea,x,31,z)}
+for(const z of[-9,9])box(150,.5,3.6,0xcfd4d6,0,29.55,z);
+// HC-SR04 on an arm off the bridge, faces at y=30 (enlarged for visibility)
+box(1,9,1,0x9aa5aa,0,32,12.5);box(1,1,9,0x9aa5aa,0,36,16.5);box(1,3.6,1,0x9aa5aa,0,34,20);
+box(9,.6,4.4,0x1456a0,0,32,20);
+for(const x of[-2.6,2.6]){cyl(1.55,1.7,0xc9ced1,x,30.85,20,{metalness:.7,roughness:.3});cyl(1.2,.1,0x222222,x,29.97,20)}
+label('HC-SR04',0,41,20,15);
+const rings=[0,1,2,3].map(()=>{const m=new THREE.Mesh(new THREE.TorusGeometry(1,.14,6,48),new THREE.MeshBasicMaterial({color:0x35d6e6,transparent:true}));m.rotation.x=Math.PI/2;m.position.z=20;S.add(m);return m});
+// control station on the right bank
+const PX=50,PZ=42;
+box(46,1.2,30,0xf1f1ea,PX,29.1,PZ);
+box(17,.8,12,0x00838f,PX-11,30.3,PZ+6);box(3.6,2.4,3.2,0xc0c4c6,PX-18,31.9,PZ+3,{metalness:.7});box(2.6,.8,8,0x111111,PX-8,31.1,PZ+6);
+label('Arduino Uno',PX-11,36,PZ+10,14);
+const lc=document.createElement('canvas');lc.width=512;lc.height=176;const lg=lc.getContext('2d'),ltex=new THREE.CanvasTexture(lc);
+box(30,13,1.2,0x0c5c2e,PX,37,PZ-11);
+const scr=new THREE.Mesh(new THREE.PlaneGeometry(28,9.6),new THREE.MeshBasicMaterial({map:ltex}));scr.position.set(PX,37,PZ-10.35);S.add(scr);
+label('16x2 LCD',PX,46.5,PZ-11,12);
+let lcdText='';
+function drawLCD(){const l=lines(),k=l.join();if(k==lcdText)return;lcdText=k;lg.fillStyle='#1540c9';lg.fillRect(0,0,512,176);lg.fillStyle='#eaf3ff';lg.font='bold 48px monospace';lg.textAlign='center';lg.fillText(l[0].trim(),256,72);lg.font='bold 40px monospace';lg.fillText(l[1].trim(),256,140);ltex.needsUpdate=true}
+const leds=[[0x19d35b,PX+4],[0xff2525,PX+10]].map(([c,x])=>{
+ const m=cyl(1.6,3.2,c,x,32.4,PZ+6,{transparent:true,opacity:.88,emissive:c,emissiveIntensity:0});
+ const d=new THREE.Mesh(new THREE.SphereGeometry(1.6,24,12,0,7,0,1.6),m.material);d.position.set(x,34,PZ+6);S.add(d);
+ const p=new THREE.PointLight(c,0,40);p.position.set(x,40,PZ+6);S.add(p);return{m,p,sig:[]}});
+const bz=cyl(2.6,3.6,0x151515,PX+18,31.5,PZ+6);
+label('2 LEDs',PX+7,39.5,PZ+6,10);label('Buzzer',PX+19,37.5,PZ+10,10);
+wire([4,32,20],[PX-13,31,PZ+1],0x42a5f5,12);wire([PX-8,31,PZ+6],[PX,31,PZ-10],0xffc400,7);
+wire([PX-7,31,PZ+9],[PX+4,31,PZ+8],0x19d35b,4);wire([PX-7,31,PZ+10],[PX+10,31,PZ+8],0xff2525,7);wire([PX-7,31,PZ+11],[PX+18,31,PZ+8],0xab47bc,10);
+// signal posts at both bridge ends
+for(const [x,z] of[[-29,13],[29,-13]]){cyl(.5,13,0x555b60,x,35,z);box(3,7,3,0x1b1e21,x,44,z);
+ [[0,45.6,0x19d35b],[1,42.5,0xff2525]].forEach(([i,y,c])=>{const m=new THREE.Mesh(new THREE.SphereGeometry(1.25,18,12),M(c,{emissive:c,emissiveIntensity:0}));m.position.set(x,y,z+(z>0?1.5:-1.5));S.add(m);leds[i].sig.push(m.material)})}
+function part(g,w,h,d,c,x,y,z){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),M(c));m.position.set(x,y,z);m.castShadow=true;g.add(m);return m}
+// cars
+const cars=[];
+[0xe53935,0xffb300,0x3949ab,0xf5f5f5,0x43a047,0xff7043,0x8e24aa,0x00acc1].forEach((c,i)=>{
+ const g=new THREE.Group,dir=i%2?-1:1;
+ part(g,8,2.3,4,c,0,2,0);part(g,4.4,2,3.7,0x9fd3e6,-.4,4.1,0);
+ for(const x of[-2.6,2.6])for(const z of[-2,2])part(g,1.8,1.8,.7,0x111111,x,.9,z);
+ g.position.set(-72+Math.floor(i/2)*37+(i%2)*12,29.4,dir*3.9);S.add(g);cars.push({g,dir,sp:13,u:0})});
+// people
+const people=[];
+for(let i=0;i<10;i++){const g=new THREE.Group,dir=i%3?1:-1;
+ part(g,1.3,2.3,.9,[0xd81b60,0x1e88e5,0xfb8c00,0x7cb342,0x5e35b1][i%5],0,3.4,0);part(g,1,1,1,0xc98f65,0,5.2,0);
+ const legs=[-.38,.38].map(z=>{const p=new THREE.Group;p.position.set(0,2.3,z);part(p,.55,2.3,.5,0x263238,0,-1.15,0);g.add(p);return p});
+ g.position.set(-70+i*14.3,29.8,(i%2?1:-1)*(8.5+(i%3)*.5));S.add(g);people.push({g,dir,legs,sp:3.4+i%3*.7,ph:i})}
+const STOP=27;
+function move(t,dt){const s=st(),f=[1,.45,1][s];
+ cars.forEach(c=>{const u=c.g.position.x*c.dir;let target=c.sp*f,gap=1e9;
+  cars.forEach(o=>{if(o!==c&&o.dir==c.dir){const q=o.g.position.x*o.dir-u;if(q>0&&q<gap)gap=q}});
+  let room=gap-11;
+  if(s==2&&u<-STOP-3)room=Math.min(room,-STOP-4-u);
+  if(s==2&&u>=-STOP-3&&u<STOP)target=20;
+  let step=Math.min(target*dt,Math.max(0,room));
+  let n=u+step;if(n>80)n=-80;c.g.position.x=n*c.dir});
+ people.forEach(p=>{const u=p.g.position.x*p.dir;let go=!(s==2&&u<-STOP&&u>-STOP-2-(p.ph%4)*2.5);
+  const run=s==2&&u>=-STOP&&u<STOP;
+  if(go){let n=u+p.sp*(run?2.6:1)*dt;if(n>75)n=-75;p.g.position.x=n*p.dir}
+  const a=go?Math.sin(t*(run?14:7)+p.ph)*.6:0;p.legs[0].rotation.z=a;p.legs[1].rotation.z=-a;p.g.rotation.y=p.dir>0?0:Math.PI})}
+// rain
+const N=500,pos=new Float32Array(N*3);
+for(let i=0;i<N;i++)pos.set([(Math.random()-.5)*150,Math.random()*75,(Math.random()-.5)*150],i*3);
+const G=new THREE.BufferGeometry;G.setAttribute('position',new THREE.BufferAttribute(pos,3));
+const drops=new THREE.Points(G,new THREE.PointsMaterial({color:0x6cc3ff,size:.7}));S.add(drops);
+function size(){R.setSize(v.clientWidth,v.clientHeight);C.aspect=v.clientWidth/v.clientHeight;C.zoom=Math.min(1,C.aspect/1.25);C.updateProjectionMatrix()}
+new ResizeObserver(size).observe(v);size();
+tick=(t,dt)=>{
+ const h=Math.max(level,.05);W.scale.y=h*(1+Math.sin(t*2)*.004);W.position.y=h/2;W.visible=level>.05;
+ rings.forEach((r,i)=>{let p=(t*.55+i/4)%1,down=p<.5,k=down?p*2:2-p*2;r.position.y=30-k*(30-level);r.scale.setScalar(2+k*(down?7:5));r.material.opacity=down?.85:.45;r.material.color.set(down?0x35d6e6:0xff9f43)});
+ const s=st(),beep=s==2?t%.3<.15:s==1?t%1<.15:false;
+ [s==0,s==2||(s==1&&t%1<.5)].forEach((on,i)=>{const l=leds[i];l.m.material.emissiveIntensity=on?1.3:0;l.p.intensity=on?1.6:0;l.sig.forEach(m=>m.emissiveIntensity=on?1.4:0)});
+ bz.material.emissive.set(beep?0x9c27b0:0);bz.scale.setScalar(beep?1.08:1);
+ if(gain)gain.gain.value=sound&&beep?.035:0;
+ drawLCD();move(t,dt);
+ drops.visible=rain;if(rain){for(let i=0;i<N;i++){let y=pos[i*3+1]-55*dt;pos[i*3+1]=y<level?75:y}G.attributes.position.needsUpdate=true}
+ O.update();R.render(S,C)};
+}catch(e){$('view').querySelector('small').textContent='3D view could not load on this device. Controls still work.'}
+let last=performance.now();
+(function loop(now){const dt=Math.min((now-last)/1000,.05);last=now;
+ if(rain){level=Math.min(27,level+1.8*dt);$('level').value=level}
+ if(drain){level=Math.max(0,level-4*dt);$('level').value=level;if(!level){drain=false;sync()}}
+ ui();tick(now/1000,dt);requestAnimationFrame(loop)})(last);
+</script>
+
+</body></html>
